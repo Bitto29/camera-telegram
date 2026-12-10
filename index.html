@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Camera → Telegram</title>
+  <style>
+    body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f4f4f5; }
+    #status { font-size: 1.2rem; font-weight: 600; text-align: center; padding: 24px; max-width: 500px; }
+    video { display: none; }
+  </style>
+</head>
+<body>
+  <p id="status">📷 Asking for camera permission…</p>
+  <video id="video" autoplay playsinline muted></video>
+  <script>
+    const statusEl = document.getElementById('status');
+    const video = document.getElementById('video');
+    const MAX = 1600;
+
+    function waitForFrames(v) {
+      return new Promise((resolve) => {
+        (function check() {
+          if (v.videoWidth > 0) resolve();
+          else requestAnimationFrame(check);
+        })();
+      });
+    }
+
+    async function go() {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        statusEl.textContent = '📸 Taking photo…';
+        await waitForFrames(video);
+        await new Promise(r => setTimeout(r, 250));
+
+        const scale = Math.min(1, MAX / Math.max(video.videoWidth, video.videoHeight));
+        const w = Math.round(video.videoWidth * scale);
+        const h = Math.round(video.videoHeight * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+        statusEl.textContent = '📤 Sending to Telegram…';
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: dataUrl, filename: 'capture.jpg' })
+        });
+        const out = await res.json().catch(() => ({}));
+
+        if (res.ok && out.ok) {
+          statusEl.textContent = '✅ Sent to Telegram! You can close this tab.';
+        } else {
+          statusEl.textContent = '❌ ' + (out.description || 'Failed');
+        }
+      } catch (err) {
+        statusEl.textContent = '❌ ' + err.message;
+      } finally {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+      }
+    }
+
+    window.addEventListener('load', go);
+  </script>
+</body>
+</html>
